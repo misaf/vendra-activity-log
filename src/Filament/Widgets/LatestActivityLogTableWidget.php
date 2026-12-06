@@ -16,12 +16,9 @@ use Misaf\VendraActivityLog\Models\ActivityLog;
 
 final class LatestActivityLogTableWidget extends BaseWidget
 {
-    protected static ?int $sort = 9;
+    protected static ?int $sort = 5;
 
-    protected int|string|array $columnSpan = [
-        'sm' => 1,
-        'lg' => 2,
-    ];
+    protected int|string|array $columnSpan = 'full';
 
     protected function getColumns(): int
     {
@@ -41,32 +38,33 @@ final class LatestActivityLogTableWidget extends BaseWidget
     public function table(Table $table): Table
     {
         return $table
-            ->heading(__('vendra-activity-log::widgets.latest_activity_log_table'))
-            ->query(fn(): Builder => ActivityLog::query())
+            ->heading(__('vendra-activity-log::widgets.recent_activity_log_table'))
+            ->query(fn (): Builder => ActivityLog::query())
             ->columns([
                 BadgeableColumn::make('subject_type')
                     ->alignStart()
                     ->label(__('vendra-activity-log::tables.subject_type'))
                     ->suffixBadges([
                         Badge::make('count')
-                            ->label(fn(ActivityLog $record): string => Number::format((int) $record->subject_id) ?: '0')
+                            ->label(fn (ActivityLog $record): string => Number::format((int) $record->subject_id) ?: '0')
                             ->size(Size::Small),
-                    ]),
+                    ])
+                    ->suffix(''),
 
                 BadgeableColumn::make('causer_type')
                     ->alignStart()
                     ->label(__('vendra-activity-log::tables.causer_type'))
                     ->suffixBadges([
                         Badge::make('count')
-                            ->label(fn(ActivityLog $record): string => Number::format((int) $record->causer_id) ?: '0')
+                            ->label(fn (ActivityLog $record): string => Number::format((int) $record->causer_id) ?: '0')
                             ->size(Size::Small),
-                    ]),
+                    ])
+                    ->suffix(''),
             ])
             ->recordActions([
-                ViewAction::make()
+                ViewAction::make(),
             ])
             ->defaultSort(column: 'id', direction: 'desc')
-            ->paginationPageOptions([5])
-            ->poll('10s');
+            ->paginationPageOptions([5]);
     }
 }

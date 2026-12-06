@@ -5,18 +5,19 @@ declare(strict_types=1);
 namespace Misaf\VendraActivityLog\Providers;
 
 use Composer\InstalledVersions;
-
 use Filament\Panel;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Support\Facades\Event;
 use Misaf\VendraActivityLog\ActivityLogPlugin;
 use Misaf\VendraActivityLog\Console\Commands\SeedCommand;
 use Misaf\VendraActivityLog\Listeners\LogModelActivity;
+use Misaf\VendraActivityLog\Listeners\LogSettingsActivity;
 use Misaf\VendraSupport\Filament\Concerns\ResolvesConfiguredPanels;
-use Misaf\VendraSupport\Support\TenantSeeders;
+use Misaf\VendraSupport\Tenancy\TenantSeeders;
 use Spatie\LaravelPackageTools\Commands\InstallCommand;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
+use Spatie\LaravelSettings\Events\SavingSettings;
 
 final class ActivityLogServiceProvider extends PackageServiceProvider
 {
@@ -28,9 +29,9 @@ final class ActivityLogServiceProvider extends PackageServiceProvider
             ->name('vendra-activity-log')
             ->hasTranslations()
             ->hasMigrations([
-                'add_tenant_id_column_to_activity_log_table',
+                'create_activity_log_table',
             ])
-            ->hasCommands(SeedCommand::class)
+            ->hasConsoleCommand(SeedCommand::class)
             ->hasInstallCommand(function (InstallCommand $command): void {
                 $command->askToStarRepoOnGitHub('misaf/vendra-activity-log');
             });
@@ -39,7 +40,7 @@ final class ActivityLogServiceProvider extends PackageServiceProvider
     public function packageRegistered(): void
     {
         Panel::configureUsing(function (Panel $panel): void {
-            if ( ! $this->shouldRegisterOnPanel($panel->getId(), 'vendra-activity-log')) {
+            if (! $this->shouldRegisterOnPanel($panel->getId(), 'vendra-activity-log')) {
                 return;
             }
 
@@ -49,22 +50,24 @@ final class ActivityLogServiceProvider extends PackageServiceProvider
 
     public function packageBooted(): void
     {
-        $this->app->make(TenantSeeders::class)->register('vendra-activity-log:seed', priority: 85);
+        /*
+        | `activity_log` is deliberately absent from the TenantTableRegistry: a
+        | null tenant id is platform activity, so the `vendra-tenant:enable`
+        | retrofit must never backfill those rows or force the column NOT NULL.
+        */
+        $this->app->make(TenantSeeders::class)->register(SeedCommand::class, priority: 85);
 
-        AboutCommand::add('Vendra Activity Log', fn() => ['Version' => InstalledVersions::getPrettyVersion('misaf/vendra-activity-log')]);
+        AboutCommand::add('Vendra Activity Log', fn (): array => ['Version' => InstalledVersions::getPrettyVersion('misaf/vendra-activity-log')]);
 
         $this->registerActivityLogListeners();
     }
 
-    /**
-     * Bind the activity logger to the wildcard Eloquent lifecycle events so any
-     * model implementing ShouldLogActivity is logged without depending on this
-     * package. Absence of this provider means no listeners and no logging.
-     */
     private function registerActivityLogListeners(): void
     {
         foreach (['created', 'updated', 'deleted', 'restored'] as $event) {
             Event::listen("eloquent.{$event}: *", LogModelActivity::class);
         }
+
+        Event::listen(SavingSettings::class, LogSettingsActivity::class);
     }
 }

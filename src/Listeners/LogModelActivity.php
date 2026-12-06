@@ -5,42 +5,40 @@ declare(strict_types=1);
 namespace Misaf\VendraActivityLog\Listeners;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Str;
+use Misaf\VendraActivityLog\Providers\ActivityLogServiceProvider;
+use Misaf\VendraSupport\Context\RequestJobContext;
 use Misaf\VendraSupport\Contracts\ShouldLogActivity;
+use Misaf\VendraSupport\Contracts\TenantResolver;
+use Misaf\VendraSupport\Tenancy\TenantSchema;
 
 /**
- * Records activity for any model implementing {@see ShouldLogActivity}.
- *
- * This listener is bound to the wildcard Eloquent lifecycle events by
- * {@see \Misaf\VendraActivityLog\Providers\ActivityLogServiceProvider}, which
- * means models opt into logging purely by implementing the marker contract and
- * never need to depend on this package directly. It mirrors the previous
- * Spatie `LogsActivity` behaviour of logging fillable attributes (except `id`).
+ * Bound to the wildcard Eloquent events by {@see ActivityLogServiceProvider}.
  */
 final class LogModelActivity
 {
     /**
-     * Attributes that are never logged unless a model narrows the list itself.
-     *
      * @var list<string>
      */
     private const array DEFAULT_EXCEPT = ['id'];
 
     /**
-     * Handle a wildcard Eloquent model event (e.g. "eloquent.updated: App\Models\Foo").
+     * The event name looks like "eloquent.updated: App\Models\Foo".
      *
      * @param  array<int, mixed>  $payload
      */
     public function handle(string $eventName, array $payload): void
     {
-        $model = $payload[0] ?? null;
+        $model = Arr::get($payload, 0, null);
 
-        if ( ! $model instanceof Model || ! $model instanceof ShouldLogActivity) {
+        if (! $model instanceof Model || ! $model instanceof ShouldLogActivity) {
             return;
         }
 
-        if ( ! Config::boolean('activitylog.enabled', true)) {
+        if (! Config::boolean('activitylog.enabled', true)) {
             return;
         }
 
@@ -48,19 +46,48 @@ final class LogModelActivity
 
         $attributes = $this->loggableAttributes($model);
 
-        if ([] === $attributes) {
+        if ($attributes === []) {
             return;
         }
 
         activity()
             ->performedOn($model)
+            ->tap(function (Model $activity) use ($model): void {
+                $this->attributeToSubjectTenant($activity, $model);
+            })
             ->event($event)
-            ->withProperties($this->properties($event, $model, $attributes))
+            ->withChanges($this->attributeChanges($event, $model, $attributes))
+            ->withProperties($this->properties())
             ->log($event);
     }
 
     /**
-     * Extract the bare event name ("updated") from the full event ("eloquent.updated: Foo").
+     * Record the activity against the store that owns the subject.
+     *
+     * The current store still wins when there is one. Without it, as in the
+     * console and reseller panels, a store's own row is logged under that store
+     * and a tenantless row stays platform activity with a null tenant id.
+     */
+    private function attributeToSubjectTenant(Model $activity, Model $subject): void
+    {
+        $column = TenantSchema::column();
+
+        if (! TenantSchema::hasTenantColumn($activity->getTable())) {
+            return;
+        }
+
+        $resolver = resolve(TenantResolver::class);
+        $modelClass = $resolver->modelClass();
+
+        $tenantId = $resolver->available() && $subject instanceof $modelClass
+            ? $subject->getKey()
+            : (TenantSchema::hasTenantColumn($subject->getTable()) ? $subject->getAttribute($column) : null);
+
+        $activity->setAttribute($column, is_numeric($tenantId) ? (int) $tenantId : null);
+    }
+
+    /**
+     * Get the bare event name, such as "updated", from the full event name.
      */
     private function eventFrom(string $eventName): string
     {
@@ -81,9 +108,9 @@ final class LogModelActivity
 
     /**
      * @param  list<string>  $attributes
-     * @return array<string, array<string, mixed>>
+     * @return array<string, mixed>
      */
-    private function properties(string $event, Model $model, array $attributes): array
+    private function attributeChanges(string $event, Model $model, array $attributes): array
     {
         $new = [];
 
@@ -91,7 +118,7 @@ final class LogModelActivity
             $new[$attribute] = $model->getAttribute($attribute);
         }
 
-        if ('updated' === $event) {
+        if ($event === 'updated') {
             $old = [];
 
             foreach ($attributes as $attribute) {
@@ -101,11 +128,27 @@ final class LogModelActivity
             return ['attributes' => $new, 'old' => $old];
         }
 
-        if ('deleted' === $event) {
+        if ($event === 'deleted') {
             return ['attributes' => $new, 'old' => $new];
         }
 
         return ['attributes' => $new];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function properties(): array
+    {
+        $properties = [];
+
+        $traceId = Context::get(RequestJobContext::TRACE_ID);
+
+        if (is_string($traceId)) {
+            $properties[RequestJobContext::TRACE_ID] = $traceId;
+        }
+
+        return $properties;
     }
 
     /**

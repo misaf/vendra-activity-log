@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Misaf\VendraActivityLog\Filament\Resources\Tables;
+namespace Misaf\VendraActivityLog\Filament\Clusters\Resources\Tables;
 
 use Awcodes\BadgeableColumn\Components\Badge;
 use Awcodes\BadgeableColumn\Components\BadgeableColumn;
@@ -17,10 +17,15 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\QueryBuilder;
 use Filament\Tables\Filters\QueryBuilder\Constraints\DateConstraint;
+use Filament\Tables\Filters\QueryBuilder\Constraints\NumberConstraint;
 use Filament\Tables\Filters\QueryBuilder\Constraints\TextConstraint;
 use Filament\Tables\Table;
 use Illuminate\Support\Number;
 use Misaf\VendraActivityLog\Models\ActivityLog;
+use Misaf\VendraSupport\Filament\Tables\Columns\CreatedAtColumn;
+use Misaf\VendraSupport\Filament\Tables\Columns\DescriptionColumn;
+use Misaf\VendraSupport\Filament\Tables\Columns\RowIndexColumn;
+use Misaf\VendraSupport\Filament\Tables\Columns\UpdatedAtColumn;
 
 final class ActivityLogTable
 {
@@ -30,74 +35,54 @@ final class ActivityLogTable
          * @var array<int, Column|ColumnGroup|LayoutComponent> $columns
          */
         $columns = [
-            TextColumn::make('row')
-                ->label('#')
-                ->rowIndex(),
+            RowIndexColumn::make(),
 
             TextColumn::make('event')
                 ->alignStart()
                 ->badge()
-                ->label(__('vendra-activity-log::tables.event')),
+                ->label(__('vendra-activity-log::tables.event'))
+                ->icon(Heroicon::Bolt),
 
             BadgeableColumn::make('log_name')
                 ->alignCenter()
-                ->description(fn(ActivityLog $record): string => $record->description)
                 ->icon(Heroicon::QueueList)
                 ->label(__('vendra-activity-log::tables.log_name'))
                 ->searchable()
                 ->sortable(),
+
+            DescriptionColumn::make(),
 
             BadgeableColumn::make('subject_type')
                 ->alignStart()
                 ->label(__('vendra-activity-log::tables.subject_type'))
                 ->suffixBadges([
                     Badge::make('count')
-                        ->label(fn(ActivityLog $record): string => Number::format((int) $record->subject_id) ?: '0')
+                        ->label(fn (ActivityLog $record): string => Number::format((int) $record->subject_id) ?: '0')
                         ->size(Size::Small),
-                ]),
+                ])
+                ->suffix(''),
 
             BadgeableColumn::make('causer_type')
                 ->alignStart()
                 ->label(__('vendra-activity-log::tables.causer_type'))
                 ->suffixBadges([
                     Badge::make('count')
-                        ->label(fn(ActivityLog $record): string => Number::format((int) $record->causer_id) ?: '0')
+                        ->label(fn (ActivityLog $record): string => Number::format((int) $record->causer_id) ?: '0')
                         ->size(Size::Small),
-                ]),
+                ])
+                ->suffix(''),
 
-            TextColumn::make('batch_uuid')
-                ->alignStart()
-                ->label(__('vendra-activity-log::tables.batch_uuid')),
+            CreatedAtColumn::make(),
 
-            TextColumn::make('created_at')
-                ->alignCenter()
-                ->badge()
-                ->extraCellAttributes(['dir' => 'ltr'])
-                ->label(__('vendra-activity-log::tables.created_at'))
-                ->sinceTooltip()
-                ->toggleable(isToggledHiddenByDefault: true)
-                ->unless(
-                    app()->isLocale('fa'),
-                    fn(TextColumn $column) => $column->jalaliDateTime('Y-m-d H:i', latinNumbers: true),
-                    fn(TextColumn $column) => $column->dateTime('Y-m-d H:i')
-                ),
-
-            TextColumn::make('updated_at')
-                ->alignCenter()
-                ->badge()
-                ->extraCellAttributes(['dir' => 'ltr'])
-                ->label(__('vendra-activity-log::tables.updated_at'))
-                ->sinceTooltip()
-                ->toggleable(isToggledHiddenByDefault: true)
-                ->unless(
-                    app()->isLocale('fa'),
-                    fn(TextColumn $column) => $column->jalaliDateTime('Y-m-d H:i', latinNumbers: true),
-                    fn(TextColumn $column) => $column->dateTime('Y-m-d H:i')
-                ),
+            UpdatedAtColumn::make(),
         ];
 
         return $table
             ->columns($columns)
+            ->description(__('vendra-activity-log::tables.description.activity_logs'))
+            ->emptyStateHeading(__('vendra-activity-log::tables.empty_state.heading.activity_logs'))
+            ->emptyStateDescription(__('vendra-activity-log::tables.empty_state.description.activity_logs'))
+            ->emptyStateIcon(Heroicon::OutlinedClipboardDocumentList)
             ->filters(
                 [
                     QueryBuilder::make()
@@ -114,8 +99,11 @@ final class ActivityLogTable
                             TextConstraint::make('causer_type')
                                 ->label(__('vendra-activity-log::attributes.causer_type')),
 
-                            TextConstraint::make('batch_uuid')
-                                ->label(__('vendra-activity-log::attributes.batch_uuid')),
+                            NumberConstraint::make('subject_id')
+                                ->label(__('vendra-activity-log::attributes.subject_id')),
+
+                            NumberConstraint::make('causer_id')
+                                ->label(__('vendra-activity-log::attributes.causer_id')),
 
                             DateConstraint::make('created_at')
                                 ->label(__('vendra-activity-log::attributes.created_at')),
